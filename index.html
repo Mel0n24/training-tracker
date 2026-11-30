@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Training Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root { --bg:#eef0f3; --card:#fff; --soft:#f4f5f7; --line:#e3e5ea; --ink:#1a1a1a; --mut:#6b7280; --blue:#2a78d6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1115; --card:#1a1d23; --soft:#23272f; --line:#2c313b; --ink:#f0f1f3; --mut:#9aa1ad; --blue:#4a90e8; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); padding-bottom:78px; }
+  .wrap { max-width:560px; margin:0 auto; padding:16px; }
+  h1 { font-size:24px; margin:4px 0 16px; display:flex; justify-content:space-between; align-items:center; }
+  h2 { font-size:19px; margin:0 0 14px; }
+  .card { background:var(--card); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 4px #0000000f; }
+
+  button { font:inherit; font-weight:600; border:0; border-radius:12px; padding:13px 16px; cursor:pointer; background:var(--soft); color:var(--ink); }
+  button.main { background:var(--blue); color:#fff; width:100%; font-size:17px; margin-top:10px; }
+  button.ghost { background:none; color:var(--mut); width:100%; margin-top:6px; }
+  button.out { font-size:13px; padding:6px 10px; background:none; color:var(--mut); }
+  .day { display:flex; justify-content:space-between; align-items:center; width:100%; text-align:left; font-size:17px; padding:16px; margin-bottom:10px; }
+  .day small { display:block; color:var(--mut); font-weight:500; font-size:13px; margin-top:3px; }
+  .day .arr { color:var(--blue); font-size:22px; }
+
+  .date { display:flex; align-items:center; gap:10px; margin-bottom:6px; color:var(--mut); font-size:14px; }
+  input { font:inherit; color:var(--ink); background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:11px; width:100%; }
+  input[type=date] { width:auto; flex:1; }
+  .ex { margin-top:20px; }
+  .ex .nm { font-size:17px; font-weight:700; }
+  .ex .last { color:var(--mut); font-size:13px; margin:2px 0 10px; }
+  .set { display:grid; grid-template-columns:26px 1fr 1fr; gap:10px; align-items:center; margin-bottom:8px; }
+  .set .n { color:var(--mut); font-weight:700; text-align:center; }
+  .set input { text-align:center; }
+  .cols { display:grid; grid-template-columns:26px 1fr 1fr; gap:10px; font-size:12px; font-weight:700; color:var(--mut); text-transform:uppercase; margin-bottom:4px; }
+  .cols span { text-align:center; }
+
+  .row { padding:12px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .row .line { font-size:15px; margin-top:3px; }
+  .mut { color:var(--mut); }
+  select { font:inherit; color:var(--ink); background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:11px; width:100%; margin-bottom:6px; }
+
+  nav { position:fixed; left:0; right:0; bottom:0; display:flex; justify-content:center; background:var(--card); border-top:1px solid var(--line); }
+  nav button { flex:1; max-width:187px; border-radius:0; background:none; color:var(--mut); padding:14px 0 calc(14px + env(safe-area-inset-bottom)); font-size:13px; }
+  nav button.on { color:var(--blue); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+
+<!-- sign-in screen (only used when a database is connected) -->
+<div class="wrap hidden" id="auth">
+  <h1>My Training Tracker</h1>
+  <div class="card">
+    <h2>Sign in</h2>
+    <p class="mut">Sign in to load your workouts.</p>
+    <input type="email" id="email" placeholder="Email" autocomplete="username">
+    <input type="password" id="pass" placeholder="Password" autocomplete="current-password" style="margin-top:8px">
+    <button class="main" id="signin">Sign in</button>
+    <div class="mut" id="authMsg" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<!-- the app -->
+<div class="wrap hidden" id="app">
+  <h1>My Training Tracker <span id="head"></span></h1>
+  <div id="log"></div>
+  <div id="hist" class="hidden"></div>
+  <div id="prog" class="hidden"></div>
+</div>
+
+<nav class="hidden" id="nav">
+  <button id="t-log"  onclick="show('log')">Workout</button>
+  <button id="t-hist" onclick="show('hist')">History</button>
+  <button id="t-prog" onclick="show('prog')">Progress</button>
+</nav>
+
+<script>
+// ========================================================================
+//  YOUR DATABASE: paste your two Supabase values between the quotes.
+//  (Leave them empty to use the app on one device without syncing.)
+// ========================================================================
+const SUPABASE_URL = "https://veryeicbhzjfrqukdkcf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_rIDUtZpzZkWwaxqMjYC9yQ_f2T18p-f";
+
+// ===== YOUR PLAN (change the exercises here if your program changes) =====
+const PLAN = {
+  "Upper – Strength": ["Pec Deck Fly","Dumbbell Bench Press","Wide Grip Lat Pulldown","High Cable Lateral Raise","Bent-Over Barbell Row","Triceps Pushdown","Cable Rope Hammer Curl"],
+  "Lower – Strength": ["Seated Hamstring Curl","Smith Machine Split Squat","Roman Chair Hip Hinge","Leg Extension","Leg Press Calf Raise","Hanging Knee Raise"],
+  "Pull – Hypertrophy": ["Cable Lat Pulldown","Cable Row","Cable Rear Delt Fly","Dumbbell Shrug","Dumbbell Preacher Curl","Bayesian Curl"],
+  "Push – Hypertrophy": ["Pec Deck Fly","Low Incline Dumbbell Press","Machine Shoulder Press","High Cable Lateral Raise","EZ Bar Skull Crusher","Triceps Pushdown","Cable Crunch"],
+  "Legs – Hypertrophy": ["Hack Squat","Seated Hamstring Curl","Dumbbell Reverse Lunge","Hip Abduction","Standing Calf Raise"]
+};
+
+// ===== data lives here; "persist" saves one new entry (set up in boot) =====
+let data = [];                 // [{id, date, day, exercise, sets:[{w,r}]}]
+let persist = async () => {};  // becomes local-save OR database-save
+const today = () => new Date().toISOString().slice(0, 10);
+const last  = (ex) => data.filter(e => e.exercise === ex).slice(-1)[0];
+const setsText = (sets) => sets.map(s => s.r + " × " + s.w + " kg").join(",  ");
+const newId = () => Date.now() + "-" + Math.random().toString(36).slice(2, 7);
+
+// ===== start: connect to the database, or run on this device only =====
+async function boot() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) {   // no database → save on this device
+    data = JSON.parse(localStorage.getItem("tracker") || "[]");
+    persist = async (e) => { data.push(e); localStorage.setItem("tracker", JSON.stringify(data)); };
+    openApp();
+    return;
+  }
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  persist = async (e) => {
+    data.push(e);
+    await sb.from("items").upsert({ user_id: uid, id: e.id, kind: "workout", data: e });
+  };
+  let uid = null;
+  async function signedIn(session) {
+    uid = session.user.id;
+    const res = await sb.from("items").select("id,data");
+    data = (res.data || []).map(r => ({ id: r.id, ...r.data }));
+    document.getElementById("head").innerHTML = '<button class="out" onclick="signOut()">Sign out</button>';
+    openApp();
+  }
+  window.signOut = async () => { await sb.auth.signOut(); location.reload(); };
+  document.getElementById("signin").onclick = async () => {
+    const msg = document.getElementById("authMsg"); msg.textContent = "Signing in…";
+    const { data: d, error } = await sb.auth.signInWithPassword({
+      email: document.getElementById("email").value.trim(),
+      password: document.getElementById("pass").value
+    });
+    if (error) { msg.textContent = "Sign-in failed. Check your email and password."; return; }
+    signedIn(d.session);
+  };
+  const session = (await sb.auth.getSession()).data.session;
+  if (session) signedIn(session);
+  else document.getElementById("auth").classList.remove("hidden");
+}
+function openApp() {
+  document.getElementById("auth").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+  document.getElementById("nav").classList.remove("hidden");
+  show("log");
+}
+
+// ===== switch between the three screens =====
+function show(id) {
+  for (const v of ["log","hist","prog"]) {
+    document.getElementById(v).classList.toggle("hidden", v !== id);
+    document.getElementById("t-" + v).classList.toggle("on", v === id);
+  }
+  if (id === "log")  screenStart();
+  if (id === "hist") screenHistory();
+  if (id === "prog") screenProgress();
+}
+
+// ===== workout: choose a day =====
+function screenStart() {
+  let h = '<div class="card"><h2>Start a workout</h2>';
+  for (const day in PLAN)
+    h += `<button class="day" onclick="screenDay('${day}')">
+            <span>${day}<small>${PLAN[day].length} exercises</small></span>
+            <span class="arr">›</span>
+          </button>`;
+  document.getElementById("log").innerHTML = h + "</div>";
+}
+
+// ===== workout: fill in the sets =====
+function screenDay(day) {
+  let h = `<div class="card"><h2>${day}</h2>
+    <div class="date">Date <input type="date" id="date" value="${today()}"></div>`;
+  PLAN[day].forEach((ex, i) => {
+    const prev = last(ex);
+    h += `<div class="ex"><div class="nm">${ex}</div>`;
+    h += prev ? `<div class="last">Last time: ${setsText(prev.sets)}</div>`
+              : `<div class="last mut">First time</div>`;
+    h += `<div class="cols"><span>Set</span><span>Weight (kg)</span><span>Reps</span></div>`;
+    for (let k = 0; k < 3; k++) {
+      const p = prev && prev.sets[k];
+      h += `<div class="set"><span class="n">${k + 1}</span>
+        <input type="number" inputmode="decimal" placeholder="${p ? p.w : 'kg'}"   id="w${i}_${k}">
+        <input type="number" inputmode="numeric" placeholder="${p ? p.r : 'reps'}" id="r${i}_${k}"></div>`;
+    }
+    h += `</div>`;
+  });
+  h += `<button class="main" onclick="saveWorkout('${day}')">Save workout</button>
+        <button class="ghost" onclick="show('log')">Cancel</button></div>`;
+  document.getElementById("log").innerHTML = h;
+}
+
+async function saveWorkout(day) {
+  const date = document.getElementById("date").value || today();
+  let added = 0;
+  for (let i = 0; i < PLAN[day].length; i++) {
+    const sets = [];
+    for (let k = 0; k < 3; k++) {
+      const w = document.getElementById(`w${i}_${k}`).value;
+      const r = document.getElementById(`r${i}_${k}`).value;
+      if (r > 0) sets.push({ w: Number(w) || 0, r: Number(r) });
+    }
+    if (sets.length) { await persist({ id: newId(), date, day, exercise: PLAN[day][i], sets }); added++; }
+  }
+  if (!added) { alert("Fill in the reps for at least one set."); return; }
+  show("hist");
+}
+
+// ===== history =====
+function screenHistory() {
+  const box = document.getElementById("hist");
+  if (!data.length) { box.innerHTML = '<div class="card"><h2>History</h2><p class="mut">No workouts yet.</p></div>'; return; }
+  let h = '<div class="card"><h2>History</h2>';
+  const dates = [...new Set(data.map(e => e.date))].sort().reverse();
+  for (const d of dates) {
+    const list = data.filter(e => e.date === d);
+    h += `<div class="row"><b>${d}</b> <span class="mut">· ${list[0].day}</span>`;
+    list.forEach(e => h += `<div class="line">${e.exercise}: <span class="mut">${setsText(e.sets)}</span></div>`);
+    h += `</div>`;
+  }
+  box.innerHTML = h + "</div>";
+}
+
+// ===== progress =====
+function screenProgress() {
+  const names = [...new Set(data.map(e => e.exercise))].sort();
+  const box = document.getElementById("prog");
+  if (!names.length) { box.innerHTML = '<div class="card"><h2>Progress</h2><p class="mut">No workouts yet.</p></div>'; return; }
+  box.innerHTML = `<div class="card"><h2>Progress</h2>
+    <select id="pick" onchange="progressList()">${names.map(n => `<option>${n}</option>`).join("")}</select>
+    <div id="plist"></div></div>`;
+  progressList();
+}
+function progressList() {
+  const ex = document.getElementById("pick").value;
+  let h = "";
+  data.filter(e => e.exercise === ex).forEach(e => {
+    const top = Math.max(...e.sets.map(s => s.w));
+    h += `<div class="row">${e.date} <span class="mut">— best weight</span> <b>${top} kg</b></div>`;
+  });
+  document.getElementById("plist").innerHTML = h;
+}
+
+boot();
+</script>
+</body>
+</html>
